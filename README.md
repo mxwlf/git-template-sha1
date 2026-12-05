@@ -1,80 +1,55 @@
 # git-template
 
-My baseline git template. It ships a shared git configuration and a set of
-[pre-commit](https://pre-commit.com) hooks so every repo started from this
-template gets consistent commit hygiene and commit-message formatting out of
-the box.
-
-The installed hook tooling lives in a **repo-local virtualenv** (`.venv/`) created by
-`make setup`. Nothing is installed globally, and no specific global Python
-version is required.
-
 ## Requirements
 
-- **GNU make**, **git**, and a POSIX shell (on Windows: Git Bash or WSL).
-- **Any Python interpreter `>= 3.10`** reachable as `python3`. It runs the branch
-  reconciliation script and creates `.venv/`. You can use the system Python or
-  an installation from Homebrew, pyenv, uv, or asdf. If your default `python3` is older, point make at another
-  interpreter instead of changing your system default:
+- **Git**, **GNU Make**, and a POSIX shell (on Windows, use Git Bash or WSL).
+- **Python 3.10 or later** with `venv` and pip support. Setup uses `python3` by
+  default. Check it with `make check-python`, or select another installed
+  interpreter with `make setup PYTHON=python3.12`.
+- **Network access** to your Git remote and to the dependency sources on first
+  setup. These include PyPI, the GitHub hook repositories, and the Node.js, npm,
+  and Go download and package services, or approved mirrors for those sources.
+- **GitHub CLI (`gh`)** with repository admin access if you want setup to apply
+  rulesets to a GitHub.com `origin`.
 
-  ```sh
-  make setup PYTHON=python3.12          # or an absolute path
-  ```
-
-  Check what make will use with `make check-python`.
-
-That is the whole list — `pre-commit` itself is **not** a prerequisite.
-`make setup` installs the pinned version from
-[`requirements-dev.txt`](requirements-dev.txt) into `.venv/`.
-
-**Node is not a prerequisite either**, even though the cspell hook runs on it.
-pre-commit builds that runtime itself (through `nodeenv`) inside the hook's own
-cached environment, so the spell checker runs on the version pinned in
-[`.pre-commit-config.yaml`](.pre-commit-config.yaml) whether or not you have
-Node installed, and regardless of which version you have.
-
-> **Why a venv instead of a required global Python version?** Some hooks
-> (commitizen, sync-pre-commit-deps) are `language: python` and need
-> Python `>= 3.10`. Their upstream manifests declare `language_version: python3`,
-> which pre-commit resolves to *the interpreter running pre-commit itself* — not
-> to whatever `python3` is on your `PATH`. So a `pre-commit` installed under an
-> old interpreter (e.g. macOS's bundled Python 3.9) builds those hook
-> environments with 3.9 and fails with `requires a different Python`.
->
-> Rather than papering over that with per-hook `language_version` pins — which
-> forced every contributor to install one exact Python version globally — the
-> template runs pre-commit from `.venv/`, built from any Python `>= 3.10`. The
-> hooks inherit that interpreter, so
-> [`.pre-commit-config.yaml`](.pre-commit-config.yaml) needs no interpreter pins
-> at all and your machine's Python setup is left alone.
+`make setup` installs [pre-commit](https://pre-commit.com) in a repository-local
+virtual environment (`.venv/`). The hook installer provisions Node.js and Go
+as needed.
 
 ## Setup
 
-Clone the repository GitHub generated from the template. From the clone's root,
-run initialization before making commits or applying branch protection.
+Clone your project and run this from the repository root in each checkout or
+worktree:
 
 ```sh
-make init
+make setup
 ```
 
-Use `make setup` in each subsequent worktree to install tooling and activate the hooks locally.
-On the first clone, `make init` runs these steps in order.
+With a GitHub.com `origin`, `make setup` also reconciles `main` and `develop`
+before applying the committed rulesets to that repository. On a new repository,
+run it before making additional commits. Fix any reconciliation error before
+retrying: setup will stop before applying rulesets. See
+[branch reconciliation](docs/branch-reconciliation.md) for the safeguards.
 
-1. Runs `make reconcile-branches` to establish a common history for `main`
-   and `develop` on `origin`. See [branch reconciliation](docs/branch-reconciliation.md)
-   for how it handles both GitHub template options and checks for existing work.
-2. Creates `.venv/` and installs the pinned tooling
-   ([`requirements-dev.txt`](requirements-dev.txt)) into it.
-3. Runs `git config --local include.path ../.gitconfig`, which makes the repo's
-   local config include the committed [`.gitconfig`](.gitconfig). That config
-   sets `core.hooksPath = .githooks/`, activating the committed hook scripts.
-   Because the hooks live in `.githooks/` and are wired up through
-   `include.path`, **`pre-commit install` is not required**.
-4. Runs `pre-commit install-hooks` to pre-build the hook environments, so your
-   first commit isn't slowed down by it.
+Applying rulesets requires `gh` signed in to GitHub.com with repository admin
+access. Setup reports when it skips rulesets because those credentials are
+unavailable. Rulesets with matching names are updated from the checkout.
 
-You never need to *activate* `.venv`: the hook scripts in `.githooks/` and every
-make target invoke `.venv/bin/pre-commit` by absolute path.
+With no GitHub.com `origin`, `make setup` only configures the checkout. Use
+`make setup-local` to do that explicitly, or `make init` to also reconcile
+branches on a non-GitHub `origin`. Local setup can still download dependencies.
+
+### What local setup does
+
+1. Creates `.venv/` and installs the pre-commit version pinned in
+   [`requirements-dev.txt`](requirements-dev.txt).
+2. Installs hook environments with `pre-commit install-hooks` using
+   [`.pre-commit-config.yaml`](.pre-commit-config.yaml).
+3. Includes the committed [`.gitconfig`](.gitconfig) in the repository's local
+   Git configuration, activating the hooks in `.githooks/`.
+
+The hooks and Make targets use the virtual environment directly. Python hooks
+such as Commitizen use the interpreter that built `.venv/`.
 
 > **In a project that has its own linters, add `.venv/` to their ignore lists.**
 > It is git-ignored, but that does not stop a linter from walking it, and some
@@ -322,14 +297,14 @@ template. `apply` looks up each file's `name`, updates the ruleset if it exists
 and creates it if it does not — so it is idempotent, and works on a fresh repo.
 
 `make rulesets-apply` requires the GitHub CLI (`gh`), authenticated with admin
-rights on the repo. Unlike everything else here, `gh` is **not** installed by
-`make setup`, and these targets are deliberately **not** part of `make ci` — see
+rights on the repo. Install `gh` separately to enable this step in `make setup`.
+These targets are deliberately **not** part of `make ci`. See
 [`.github/rulesets/README.md`](.github/rulesets/README.md) for why, and for what
 the shipped rulesets enforce.
 
 ### The workflow these rules require
 
-After `make init` creates the branch pair, branch from `develop` and propose changes
+After `make setup` reconciles the branch pair, branch from `develop` and propose changes
 through a PR back to `develop`. Its ruleset requires `ci`, an up-to-date branch and one review;
 repository admins can bypass those requirements within a PR. When a PR merges,
 the resulting push starts acceptance. The default acceptance suite runs the
@@ -344,16 +319,17 @@ authority, and rollback limitation.
 
 A required check must run for every PR to a protected branch. Both shipped
 rulesets require the `ci` job from [`.github/workflows/ci.yml`](.github/workflows/ci.yml),
-which includes `develop` and `main` in its trigger. Run setup and confirm the
-checks report before applying the rulesets.
+which includes `develop` and `main` in its trigger. When changing required
+checks, confirm they report before applying the updated rulesets.
 
 ## Make targets
 
 | Target | Description |
 | --- | --- |
 | `make help` | Show available targets. Bare `make` prints help because the Git baseline has no build artifact. |
-| `make init` | Reconcile template branches on the first clone, then run local setup. |
-| `make setup` | Create the virtual environment and configure and install the Git hooks. |
+| `make init` | Run setup and reconcile branches on any configured `origin`. |
+| `make setup` | Set up the checkout, reconcile a GitHub.com `origin`, and apply its rulesets with admin access. |
+| `make setup-local` | Install development tooling and activate the Git hooks without configuring `origin`. |
 | `make reconcile-branches` | Run just the branch reconciliation and its preflight checks on `origin`. |
 | `make branch-reconciliation-test` | Run the reconciliation tests against temporary local Git repositories. |
 | `make venv` | Create/update `.venv` from `requirements-dev.txt` (no-op when up to date). |
@@ -382,6 +358,11 @@ Override the interpreter for any of these with `PYTHON=...`, e.g.
   use to build `.venv` is too old. Install any newer Python and either put it on
   your `PATH` as `python3` or pass it explicitly: `make setup PYTHON=python3.12`.
   You do **not** need to change your system default.
+- **Creating `.venv` fails** — make sure your selected Python includes `venv`
+  and can install pip into it. Some Linux distributions package `venv`
+  separately, for example `python3-venv` on Debian and Ubuntu.
+- **A dependency download fails** — check that the host named in the error is
+  reachable from your terminal. Once access is restored, rerun `make setup`.
 - **commitizen / sync-pre-commit-deps fails to build / `requires a different Python`** —
   the hooks are being run by a pre-commit *outside* `.venv/` (a global install
   under an old interpreter). Confirm `make setup` has been run and that
