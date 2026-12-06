@@ -6,7 +6,7 @@
 # Usage:
 #   make            # same as `make help`
 #   make help       # list available targets
-#   make init       # set up the checkout and reconcile any origin
+#   make init       # alias for setup
 #   make setup      # set up the checkout and configure a GitHub origin
 #   make setup-local # install tooling and activate hooks without configuring origin
 #   make reconcile-branches  # reconcile main and develop on origin
@@ -68,15 +68,12 @@ RULESETS := ./scripts/github-rulesets.sh
 help: ## Show available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-init: setup-local ## Set up the checkout and reconcile any origin
-setup: setup-local ## Set up the checkout and configure a GitHub origin
+init: setup ## Alias for setup
 
-init setup:
+setup: setup-local ## Set up the checkout and configure a GitHub origin
 	@repo="$$($(RULESETS) origin-repo)" || exit $$?; \
-	if [ -n "$$repo" ] || [ '$@' = init ]; then \
-		$(MAKE) --no-print-directory reconcile-branches || exit $$?; \
-	fi; \
 	if [ -n "$$repo" ]; then \
+		$(MAKE) --no-print-directory reconcile-branches && \
 		$(MAKE) --no-print-directory rulesets-apply GH_HOST=github.com REPO="$$repo" RULESET= RULESETS_FROM_SETUP=1; \
 	fi
 
@@ -124,8 +121,8 @@ acceptance: ci ## Run post-integration acceptance checks (extends ci by default)
 
 # Reserved release phases are deliberately not successful no-ops. A downstream
 # project replaces each recipe and connects the gates for its own artifact.
-# None depends on another by default: invoking one must not accidentally run
-# a partial release or publish. See docs/integration-release.md.
+# Keep them outside normal development checks until a trusted release workflow
+# can verify each handoff. See docs/integration-release.md.
 candidate: ## Reserved: build a versioned immutable candidate
 	@echo 'candidate: not implemented for this repository' >&2; exit 2
 
@@ -159,10 +156,8 @@ clean-venv: ## Remove the local virtualenv (rebuild it with `make setup`)
 # so `make rulesets-apply` rebuilds it in any repo created from this template.
 # See scripts/github-rulesets.sh for the details.
 #
-# These targets are deliberately NOT dependencies of `ci`: rulesets are admin
-# API surface, and a workflow's default GITHUB_TOKEN cannot read them. Making
-# `ci` depend on them would fail for reasons unrelated to the code under test,
-# and would break the rule that `make ci` runs identically on a laptop.
+# Keep hosted policy management out of portable CI. Complete policy inspection
+# and updates can need more access than the CI token provides.
 #
 # Requires an authenticated GitHub CLI (`gh`) with admin access. Setup skips
 # application when those credentials are unavailable. Direct invocations can
@@ -181,12 +176,12 @@ check-python: ## Verify the setup interpreter is new enough
 	@command -v $(PYTHON) > /dev/null 2>&1 || { \
 		echo 'Error: `$(PYTHON)` was not found on your PATH.' 1>&2; \
 		echo '       Install any Python >= $(MIN_PYTHON), or point make at one you have:' 1>&2; \
-		echo '           make setup PYTHON=/path/to/python3' 1>&2; \
+		echo '           make setup-local PYTHON=/path/to/python3' 1>&2; \
 		exit 1; \
 	}
 	@$(PYTHON) -c 'import sys; req = tuple(int(p) for p in "$(MIN_PYTHON)".split(".")); raise SystemExit(sys.version_info[:len(req)] < req)' || { \
 		echo "Error: $(PYTHON) is $$($(PYTHON) -V 2>&1 | cut -d" " -f2), but >= $(MIN_PYTHON) is required to build $(VENV)." 1>&2; \
 		echo '       Any interpreter >= $(MIN_PYTHON) will do; it need not be your default python3:' 1>&2; \
-		echo '           make setup PYTHON=python3.12' 1>&2; \
+		echo '           make setup-local PYTHON=python3.12' 1>&2; \
 		exit 1; \
 	}
